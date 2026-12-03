@@ -1,0 +1,20 @@
+# Keil build output
+Objects/
+Listings/
+*.uvguix.*
+*.bak
+*.dep
+*.lst
+*.o
+*.axf
+*.htm
+*.build_log.htm
+JLinkLog.txt
+
+# Linux build output
+a.out
+*.out
+
+# OS junk
+.DS_Store
+Thumbs.db

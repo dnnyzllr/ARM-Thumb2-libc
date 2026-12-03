@@ -1,0 +1,4 @@
+# Keep Keil files byte-for-byte (they use Windows CRLF line endings)
+*.s  -text
+*.c  -text
+*.pdf binary
