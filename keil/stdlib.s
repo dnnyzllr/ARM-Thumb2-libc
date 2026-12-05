@@ -1,4 +1,4 @@
-		AREA	|.text|, CODE, READONLY, ALIGN=2
+AREA	|.text|, CODE, READONLY, ALIGN=2
 		THUMB
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -8,10 +8,32 @@
 ;	n		- a number of bytes to zero-initialize
 ; Return value
 ;   none
-		EXPORT	_bzero
+	EXPORT	_bzero
 _bzero
-		; implement your complete logic, including stack operations
-		MOV		pc, lr	
+	; implement your complete logic, including stack operations
+	PUSH    {LR}
+	CMP     R1, #0
+	B       done
+	LSR     R2, R1, #2 ; quotient
+	LSL     R3, R2, #2 
+	SUB     R3, R1, R3 ; remainder
+	MOV     R4, #0
+loop
+	CMP     R2, #0
+	BLE     for_loop
+	STR 	R4, [R0], #4 ; zero-initialize 4 bytes and increment R0 by 4 bytes 
+	SUB 	R2, R2, #1
+	B 		loop
+
+for_loop 
+	CMP 	R3, #0
+	BLE  	done
+	STRB 	R4, [R0], #1 ; zero-initialize 1 byte and increment by 1 byte
+	SUB 	R3, R3, #1
+	B 		for_loop
+done
+	POP     {LR}
+	MOV		pc, lr	
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; char* _strncpy( char* dest, char* src, int size )
@@ -24,7 +46,19 @@ _bzero
 		EXPORT	_strncpy
 _strncpy
 		; implement your complete logic, including stack operations
-		MOV		pc, lr
+	PUSH    {LR}
+	MOV 	R3, #0
+forloop    
+	CMP 	R2, #0
+	BEQ 	finish
+	LDRB 	R3, [R1], #1 ; load one character from src
+	STRB	R3, [R0], #1 ; store one character into dest
+	SUB 	R2, R2, #1
+	B 		forloop
+
+finish
+	POP 	{LR}
+	MOV		pc, lr
 		
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; void* _malloc( int size )
@@ -34,10 +68,14 @@ _strncpy
 ;   	void*	a pointer to the allocated space
 		EXPORT	_malloc
 _malloc
+		MOV     R7, #3 ; see table 3 in system call parameters
+		STMDB 	SP!, {LR, R0, R7} ; see slide 16/17 of chapter 06 for saving registera
 		; save registers
 		; set the system call # to R7
-	        SVC     #0x0
+		SVC     #0x3
+		
 		; resume registers
+		LDMIA 	SP!, {R0, R7, LR} ; see slide 16/17 of chapter 06 for resuming/retreiving registers
 		MOV		pc, lr
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -48,10 +86,11 @@ _malloc
 ;   	none
 		EXPORT	_free
 _free
-		; save registers
+		MOV     R7, #4 ; see table 3 in system call parameters
+		STMDB 	SP!, {LR, R0, R7} ; save registers
 		; set the system call # to R7
-        	SVC     #0x0
-		; resume registers
+        SVC     #0x4
+		LDMIA 	SP!, {R0, R7, LR} ; resume registers
 		MOV		pc, lr
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -64,10 +103,12 @@ _free
 ;                  ed alarm. 
 		EXPORT	_alarm
 _alarm
-		; save registers
+		MOV     R7, #1 ; see table 3 in system call parameters
+		STMDB 	SP!, {LR, R0, R7} ; save registers
+		
 		; set the system call # to R7
-        	SVC     #0x0
-		; resume registers	
+		SVC     #0x1
+		LDMIA 	SP!, {R0, R7, LR}; resume registers	
 		MOV		pc, lr		
 			
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -80,10 +121,16 @@ _alarm
 ;             (the same as the 2nd parameter in this project)
 		EXPORT	_signal
 _signal
-		; save registers
+; if you are confused perhaps you need to do STR into a specific 
+; memoery address - look at table 7
+; STR R0, [0X2000.7B84]
+; STR R1, [0X2000.7B80]
+		MOV     R7, #2 ; see table 3 in system call parameters
+		STMDB 	SP!, {LR, R0, R1, R7} ; save registers
+		
 		; set the system call # to R7
-        	SVC     #0x0
-		; resume registers
+		SVC     #0x2
+		LDMIA 	SP!, {R0, R1, R7, LR} ; resume registers
 		MOV		pc, lr	
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

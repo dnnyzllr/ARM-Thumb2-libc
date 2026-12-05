@@ -205,18 +205,36 @@ __Vectors_Size  EQU     __Vectors_End - __Vectors
 Reset_Handler   PROC
                 EXPORT  Reset_Handler             [WEAK]
                 IMPORT  SystemInit
-        	IMPORT  __main
+				IMPORT  __main
+				IMPORT  _systemcall_table_init
+				IMPORT  _kinit
+				IMPORT  _timer_init	
 	
 		; Store __initial_sp into MSP (Step 1 toward Midpoint Report)
+		 ;STR SP, [MSP], #4 ; I dont know if this is right
+		 ; hopefully using R0 here is ok
+		 LDR     R0, =__initial_sp ;  I think this one is right
+		 MSR     MSP, R0 ; see page 19 in chapter 6
+		;STR SP, [MSP], #4
 
 		ISB     ; Let's leave as is from the original.
                 LDR     R0, =SystemInit
         	BLX     R0
+			
+			; see table 5 for answer
 
 		; Initialize the system call table (Step 2)
+		LDR     R0, =_systemcall_table_init
+        BLX     R0
+		
 		; Initialize the heap space (Step 2)
+		LDR     R0, =_kinit
+        BLX     R0
+		
 		; Initialize the SysTick timer (Step 2)
-	
+		LDR     R0, =_timer_init
+        BLX     R0
+		
 		; Store __initial_user_sp into PSP (Step 1 toward Midpoint Report)
 		; Change CPU mode into unprivileged thread mode using PSP
 
@@ -252,10 +270,40 @@ UsageFault_Handler\
                 ENDP
 SVC_Handler     PROC 		; (Step 2)
         	EXPORT  SVC_Handler               [WEAK]
-		; Save registers 
-		; Invoke _systemcall_table_jump
-		; Retrieve registers
+				IMPORT _syscall_table_jump
+	
+	
+		CMP     R7, #2
+		BEQ     save_first
+		BNE     save_second
+save_first
+		STMDB 	SP!, {LR, R0, R1, R7} ; Save registers
+		B       continue
+save_second 
+		STMDB 	SP!, {LR, R0, R7} ; Save registers
+		B       continue
+		
+continue
+	
+		;BL _syscall_table_jump ; Invoke _syscall_table_ump
+		; you could use the code below - I think the below is the more \
+		; correct one tbh
+		LDR     R0, =_syscall_table_jump ; Invoke _timer_update
+        BLX     R0
+		
+		CMP     R7, #2
+		BEQ     load_first
+		BNE     load_second
+load_first
+		LDMIA 	SP!, {LR, R0, R1, R7} ; Save registers
+		B       finish
+load_second 
+		LDMIA 	SP!, {LR, R0, R7} ; Save registers
+		B       finish
+finish
+		
 		; Go back to stdlib.s
+		BX LR
                 B       .
                 ENDP
 DebugMon_Handler\
@@ -271,11 +319,23 @@ PendSV_Handler\
 SysTick_Handler\
                 PROC		; (Step 2)
         	EXPORT  SysTick_Handler           [WEAK]
-		; Save registers
-		; Invoke _timer_update
-		; Retrieve registers
+				IMPORT _timer_update
+					
+		STMDB 	SP!, {LR, R0} ; Save registers
+		
+		 LDR     R0, =_timer_update ; Invoke _timer_update
+        BLX     R0
+		;BX _timer_update; Invoke _timer_update
+		LDMIA 	SP!, {R0, LR} ; Retrieve registers
+		
 		; Change from MSP to PSP
-		; Go back to the user program
+		LDR     R0, =__initial_sp ;  
+		MSR     PSP, R0 ; see page 19 in chapter 6 
+		MOVS    R0, #3
+		MSR     CONTROL, R0
+		
+		 ; Go back to the user program
+		MOV 	PC, LR
                 B       .
                 ENDP
 
@@ -1035,3 +1095,5 @@ __user_initial_stackheap
 
 
                 END
+
+
