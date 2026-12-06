@@ -53,6 +53,15 @@ void printArray( ) {
 		 a2m( i ), *(int *)&array[i], *(int *)&array[i] ); 
 }
 
+// little helpers so we're not writing *(short *)&array[...] everywhere
+static int mcb_get( int mcb_addr ) {
+  return *(unsigned short *)&array[ m2a( mcb_addr ) ];
+}
+
+static void mcb_set( int mcb_addr, int value ) {
+  *(unsigned short *)&array[ m2a( mcb_addr ) ] = (unsigned short)value;
+}
+
 /*
  * _ralloc is _kalloc's helper function that is recursively called to
  * allocate a requested space, using the buddy memory allocaiton algorithm.
@@ -67,51 +76,47 @@ void printArray( ) {
                 cast to 'void *' from smaller integer type 'int'
  *         Simply ignore it.
  */
+// how this works: mcb[left] tells us what's going on in this span
+//   same size as the span -> it's one block, either take it or split it
+//   smaller than the span -> it's already split, look left then right
+// heap.s does the exact same steps so keep the two in sync
 void *_ralloc( int size, int left, int right ) {
-  // printf( "_ralloc: size=%d, left=%x, right=%x\n", size, left, right );
-  // initial parameter computation
-  int entire = right - left  + mcb_ent_sz;
+  int entire = right - left + mcb_ent_sz;   // span in mcb bytes
   int half = entire / 2;
   int midpoint = left + half;
-  int heap_addr = NULL;
-  int act_entire_size = entire * 16;
+  int act_entire_size = entire * 16;        // span in heap bytes
   int act_half_size = half * 16;
+  int header = mcb_get( left );
+  int header_size = header & 0xFFF0;
 
-  // printf( "entire=%d, half=%d, mid=%x, heap=%x, act_entire=%d, act_half=%d\n",
-  //	  entire, half, midpoint, heap_addr, act_entire_size, act_half_size );
-
-  if ( size <= act_half_size ) {
-    // _ralloc_left
-    // printf( "_ralloc_left\n" );
-    void* heap_addr = _ralloc( size, left, midpoint - mcb_ent_sz );
-    if ( heap_addr == NULL ) {
-      // __alloc_right
-      // printf( "_ralloc_right\n" );
-      return _ralloc( size, midpoint, right );
-    }
-    // make sure to split the parent MCB
-    if ( ( array[ m2a( midpoint ) ] & 0x01 ) == 0 )
-      *(short *)&array[ m2a( midpoint ) ] = act_half_size;
-    return heap_addr;
-  }
-  else {
-    // needs to occupy this chunk
-    if ( ( array[ m2a( left ) ] & 0x01 ) != 0 ) {
-      // used!
-      return NULL; // return invalid
-    }
-    else {
-      // yes, we have an entire space
-      if ( *(short *)&array[ m2a( left ) ] < act_entire_size )
-	// can't fit
-	return NULL;
-      *(short *)&array[ m2a( left ) ] = act_entire_size | 0x01;
-
-      // compute the corresponding heap address
+  if ( header_size == act_entire_size ) {
+    // whole span is one block
+    if ( header & 0x01 )
+      return NULL;                          // already taken
+    if ( size > act_half_size ) {
+      // wont fit in half so just take the whole thing
+      mcb_set( left, act_entire_size | 0x01 );
       return (void *)( heap_top + ( left - mcb_top ) * 16 );
     }
+    // too big for what we need, cut it in half and go left
+    // (left half is free now so this can't fail)
+    mcb_set( left, act_half_size );
+    mcb_set( midpoint, act_half_size );
+    return _ralloc( size, left, midpoint - mcb_ent_sz );
   }
-  return NULL;
+
+  if ( header_size == 0 || header_size > act_entire_size )
+    return NULL;                            // not actually the start of a block
+
+  // already split, so it has to fit in one of the halves
+  // note: don't touch mcb[midpoint] here, the right half might be split
+  // up with stuff still in use (old version overwrote it, that was the bug)
+  if ( size > act_half_size )
+    return NULL;
+  void *heap_addr = _ralloc( size, left, midpoint - mcb_ent_sz );
+  if ( heap_addr != NULL )
+    return heap_addr;
+  return _ralloc( size, midpoint, right );
 }
 
 /*
@@ -122,104 +127,31 @@ void *_ralloc( int size, int left, int right ) {
  * @param  mcb_addr that corresponds to a SRAM space to deallocate
  * @return the same as the mcb_addr argument in success, otherwise 0.
  */
+// clears the used bit then tries to merge with the buddy, and keeps going
+// up as long as it can. returns where we ended up (or 0 if no block here)
 int _rfree( int mcb_addr ) {
-  // printf( "_rfree( %x ): mcb[%x] = %x (%d in dec)\n", mcb_addr,
-  // 	  mcb_addr, *(short *)&array[ m2a( mcb_addr ) ],
-  //	  *(short *)&array[ m2a( mcb_addr ) ] );
-  
-  short mcb_contents = *(short *)&array[ m2a( mcb_addr ) ];
+  int my_size = mcb_get( mcb_addr ) & 0xFFF0;
+  if ( my_size == 0 )
+    return 0;                               // nothing here, dont divide by 0
+
+  mcb_set( mcb_addr, my_size );             // clear the used bit
+  if ( my_size >= max_size )
+    return mcb_addr;                        // whole heap, nobody to merge with
+
+  // buddy is just my offset with the size bit flipped
   int mcb_offset = mcb_addr - mcb_top;
-  int mcb_chunk = ( mcb_contents /= 16 );
-  int my_size = ( mcb_contents *= 16 ); // clear the used bit
+  int mcb_chunk = my_size / 16;             // size in mcb bytes
+  int buddy = mcb_top + ( mcb_offset ^ mcb_chunk );
 
-  // mcb_addr's used bit was cleared
-  *(short *)&array[ m2a( mcb_addr ) ] = mcb_contents;
+  if ( mcb_get( buddy ) != my_size )
+    return mcb_addr;                        // buddy is used, split, or different size
 
-  // printf( "_rfree: mcb[%x] was updated to %x (%d in dec)\n", mcb_addr,
-  // 	  mcb_addr, *(short *)&array[ m2a( mcb_addr ) ],
-  //	  *(short *)&array[ m2a( mcb_addr ) ] );
-  
-  // check if mcb_offset is left (==0) or right (==1)
-
-  // printf( "_rfree: mcb_offset = %d, mcb_chunk = %d\n", mcb_offset, mcb_chunk );
-  
-  if ( ( mcb_offset / mcb_chunk ) % 2 == 0 ) {
-    // I'm left
-    // printf( "_rfree: left\n" );
-    
-    if ( mcb_addr + mcb_chunk >= mcb_bot )
-      return 0; // my buddy is beyond mcb_bot!
-    else {
-      short mcb_buddy = *(short *)&array[ m2a( mcb_addr + mcb_chunk ) ];
-
-      // printf( "_rfree: mcb_buddy's address: %x, contents = %x(%d)\n",
-      //	      ( mcb_addr + mcb_chunk ), mcb_buddy, mcb_buddy );
-      
-      if ( ( mcb_buddy & 0x0001 ) == 0 ) {
-	// my buddy is not used
-	// printf( "my buddy is not used\n" );
-	
-	mcb_buddy = ( mcb_buddy / 32 ) * 32; // clear bit 4-0
-	if ( mcb_buddy == my_size ) {
-
-	  // printf( "_rfree: mcb_budy == my_size = %d\n", mcb_buddy );
-	  
-	  // my buddy is unused and has the same size.
-	  *(short *)&array[ m2a( mcb_addr + mcb_chunk ) ] = 0; // clear my buddy
-	  my_size *= 2;
-	  *(short *)&array[ m2a( mcb_addr ) ] = my_size; // merge my budyy
-
-	  // printf( "_rfree: my_buddy cleared = %d, myself = %d\n",
-	  //	  *(short *)&array[ m2a( mcb_addr + mcb_chunk ) ],
-	  //	  *(short *)&array[ m2a( mcb_addr ) ] );
-	  // printf( "_rfree: promoto myself\n" );
-
-	  // promote myself
-	  return _rfree( mcb_addr );
-	}
-      }
-    }
-  }
-  else {
-    // I'm right
-    // printf( "_rfree: right\n" );
-    
-    if ( mcb_addr - mcb_chunk < mcb_top )
-      return 0; // my buddy is below mcb_top!
-    else {
-      short mcb_buddy = *(short *)&array[ m2a( mcb_addr - mcb_chunk ) ];
-
-      // printf( "_rfree: mcb_buddy's address: %x, contents = %x(%d)\n",
-      //     ( mcb_addr - mcb_chunk ), mcb_buddy, mcb_buddy );      
-      
-      if ( ( mcb_buddy & 0x0001 ) == 0 ) {
-	// my buddy is not used
-	// printf( "my buddy is not used\n" );
-	
-	mcb_buddy = ( mcb_buddy / 32 ) * 32; // clear bit 4-0
-	if ( mcb_buddy == my_size ) {
-
-	  // printf( "_rfree: mcb_budy == my_size = %d\n", mcb_buddy );
-	  
-	  // my buddy is unused and has the same size.
-	  *(short *)&array[ m2a( mcb_addr ) ] = 0; // clear myself
-	  my_size *= 2;
-	  *(short *)&array[ m2a( mcb_addr - mcb_chunk ) ]
-	    = my_size; // merge me to my buddy
-
-	  // printf( "_rfree: myself cleared = %d, my buddy = %d\n",
-	  //	  *(short *)&array[ m2a( mcb_addr ) ],
-	  //	  *(short *)&array[ m2a( mcb_addr - mcb_chunk ) ] );
-	  // printf( "_rfree: promoto my buddy\n" );
-
-	  // promote my buddy
-	  return _rfree( mcb_addr - mcb_chunk );
-	}
-      }
-    }
-  }
-  
-  return mcb_addr;
+  // merge into whichever one is lower and zero the other
+  int lower = ( buddy < mcb_addr ) ? buddy : mcb_addr;
+  int upper = ( buddy < mcb_addr ) ? mcb_addr : buddy;
+  mcb_set( upper, 0 );
+  mcb_set( lower, my_size * 2 );
+  return _rfree( lower );
 }
 
 /*
@@ -233,12 +165,10 @@ void _kinit( ) {
     array[ m2a( i ) ] = 0;
 
   // Initializing MCB: you need to implement in step 2's assembly code.
-  *(short *)&array[ m2a( mcb_top ) ] = max_size;
-    
-  for ( int i = 0x20006804; i < 0x20006C00; i += 2 ) {
-    array[ m2a( i ) ] = 0;
-    array[ m2a( i + 1) ] = 0;
-  }
+  mcb_set( mcb_top, max_size );
+  // starts at entry 1 now, the old loop started at 0x20006804 and skipped it
+  for ( int i = mcb_top + mcb_ent_sz; i <= mcb_bot; i += mcb_ent_sz )
+    mcb_set( i, 0 );
 }
 
 /*
@@ -248,8 +178,9 @@ void _kinit( ) {
  * @return a pointer to the allocated space
  */
 void *_kalloc( int size ) {
-  // printf( "_kalloc called\n" );
-  size = ( size < 32 ) ? 32 : size; // minimum 32 bytes
+  if ( size > max_size )
+    return NULL;                            // bigger than the whole heap
+  size = ( size < min_size ) ? min_size : size; // minimum 32 bytes
   return _ralloc( size, mcb_top, mcb_bot );
 }
 
@@ -259,21 +190,25 @@ void *_kalloc( int size ) {
  * @param  a pointer to the memory space to be deallocated.
  * @return the address of this deallocated space.
  */
+// returns null and leaves the mcb alone if ptr is null, outside the heap,
+// not on a 32 byte boundary, or isn't an in use block (double free etc)
 void *_kfree( void *ptr ) {
-  int addr = (int )ptr;
+  int addr = (int )(long)ptr;
 
   // validate the address
-  // printf( "\n_kfree( %x )\n", ptr );
-  if ( addr < heap_top || addr > heap_bot )
+  if ( addr < heap_top || addr > heap_bot || ( addr - heap_top ) % min_size != 0 )
     return NULL;
 
   // compute the mcb address corresponding to the addr to be deleted
-  int mcb_addr =  mcb_top + ( addr - heap_top ) / 16;
-  
+  int mcb_addr = mcb_top + ( addr - heap_top ) / 16;
+
+  // has to be the start of a block that's actually in use
+  if ( ( mcb_get( mcb_addr ) & 0x01 ) == 0 )
+    return NULL;
+
   if ( _rfree( mcb_addr ) == 0 )
     return NULL;
-  else
-    return ptr;
+  return ptr;
 }
 
 /*
