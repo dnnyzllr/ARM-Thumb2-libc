@@ -236,7 +236,13 @@ Reset_Handler   PROC
         BLX     R0
 		
 		; Store __initial_user_sp into PSP (Step 1 toward Midpoint Report)
+		LDR     R0, =__initial_user_sp
+		MSR     PSP, R0
+		
 		; Change CPU mode into unprivileged thread mode using PSP
+		MOVS    R0, #3			; CONTROL[1:0] = 11, user mode + PSP
+		MSR     CONTROL, R0
+		ISB						; make sure the switch happens before we keep going
 
                 LDR     R0, =__main
                 BX      R0
@@ -270,41 +276,19 @@ UsageFault_Handler\
                 ENDP
 SVC_Handler     PROC 		; (Step 2)
         	EXPORT  SVC_Handler               [WEAK]
-				IMPORT _syscall_table_jump
-	
-	
-		CMP     R7, #2
-		BEQ     save_first
-		BNE     save_second
-save_first
-		STMDB 	SP!, {LR, R0, R1, R7} ; Save registers
-		B       continue
-save_second 
-		STMDB 	SP!, {LR, R0, R7} ; Save registers
-		B       continue
+				IMPORT _systemcall_table_jump
 		
-continue
-	
-		;BL _syscall_table_jump ; Invoke _syscall_table_ump
-		; you could use the code below - I think the below is the more \
-		; correct one tbh
-		LDR     R0, =_syscall_table_jump ; Invoke _timer_update
-        BLX     R0
+		; hardware already pushed R0-R3, R12, LR, PC, xPSR onto PSP for us
+		; and R0, R1, R7 still have the args from stdlib.s, so dont touch them
+		PUSH    {R4-R12, LR}	; Save registers, LR is the EXC_RETURN value (10 regs keeps sp 8-byte aligned)
 		
-		CMP     R7, #2
-		BEQ     load_first
-		BNE     load_second
-load_first
-		LDMIA 	SP!, {LR, R0, R1, R7} ; Save registers
-		B       finish
-load_second 
-		LDMIA 	SP!, {LR, R0, R7} ; Save registers
-		B       finish
-finish
+		BL      _systemcall_table_jump	; Invoke _systemcall_table_jump
+		; svc.s writes the answer into the saved R0 on PSP, so it comes back in R0
 		
-		; Go back to stdlib.s
-		BX LR
-                B       .
+		POP     {R4-R12, LR}	; Retrieve registers
+		
+		; Go back to stdlib.s (EXC_RETURN puts us back in user mode on PSP)
+		BX      LR
                 ENDP
 DebugMon_Handler\
                 PROC
@@ -320,23 +304,19 @@ SysTick_Handler\
                 PROC		; (Step 2)
         	EXPORT  SysTick_Handler           [WEAK]
 				IMPORT _timer_update
-					
-		STMDB 	SP!, {LR, R0} ; Save registers
 		
-		 LDR     R0, =_timer_update ; Invoke _timer_update
-        BLX     R0
-		;BX _timer_update; Invoke _timer_update
-		LDMIA 	SP!, {R0, LR} ; Retrieve registers
+		PUSH    {R4-R12, LR}	; Save registers (10 regs keeps sp 8-byte aligned for the C handler)
 		
-		; Change from MSP to PSP
-		LDR     R0, =__initial_sp ;  
-		MSR     PSP, R0 ; see page 19 in chapter 6 
-		MOVS    R0, #3
-		MSR     CONTROL, R0
+		BL      _timer_update	; Invoke _timer_update
 		
-		 ; Go back to the user program
-		MOV 	PC, LR
-                B       .
+		POP     {R4-R12, LR}	; Retrieve registers
+		
+		; Change from MSP to PSP: dont set PSP or CONTROL by hand here, that
+		; would wipe the user stack. LR is 0xFFFFFFFD so BX LR goes back to
+		; thread mode on PSP right where main left off
+		
+		; Go back to the user program
+		BX      LR
                 ENDP
 
 GPIOA_Handler\
