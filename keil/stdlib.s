@@ -1,4 +1,4 @@
-		AREA	|.text|, CODE, READONLY, ALIGN=2
+		AREA	|.text|, CODE, READONLY, ALIGN=2	; has to be indented or keil reads it as a label
 		THUMB
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -8,10 +8,32 @@
 ;	n		- a number of bytes to zero-initialize
 ; Return value
 ;   none
-		EXPORT	_bzero
+	EXPORT	_bzero
 _bzero
-		; implement your complete logic, including stack operations
-		MOV		pc, lr	
+	; implement your complete logic, including stack operations
+	PUSH    {R4, LR}	; save r4 since we use it
+	CMP     R1, #0
+	BEQ     done		; n is 0, nothing to do
+	LSR     R2, R1, #2 ; quotient
+	LSL     R3, R2, #2 
+	SUB     R3, R1, R3 ; remainder
+	MOV     R4, #0
+loop
+	CMP     R2, #0
+	BLE     for_loop
+	STR 	R4, [R0], #4 ; zero-initialize 4 bytes and increment R0 by 4 bytes 
+	SUB 	R2, R2, #1
+	B 		loop
+
+for_loop 
+	CMP 	R3, #0
+	BLE  	done
+	STRB 	R4, [R0], #1 ; zero-initialize 1 byte and increment by 1 byte
+	SUB 	R3, R3, #1
+	B 		for_loop
+done
+	POP     {R4, LR}	; put r4 back
+	MOV		pc, lr	
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; char* _strncpy( char* dest, char* src, int size )
@@ -24,7 +46,27 @@ _bzero
 		EXPORT	_strncpy
 _strncpy
 		; implement your complete logic, including stack operations
-		MOV		pc, lr
+	PUSH    {R0, LR}	; save dest so we can return it
+	MOV 	R3, #0
+forloop    
+	CMP 	R2, #0
+	BEQ 	finish
+	LDRB 	R3, [R1], #1 ; load one character from src
+	STRB	R3, [R0], #1 ; store one character into dest
+	SUB 	R2, R2, #1
+	CMP 	R3, #0
+	BNE 	forloop		; stop once we copy the null
+
+padloop				; fill whatevers left with 0s
+	CMP 	R2, #0
+	BEQ 	finish
+	STRB 	R3, [R0], #1 ; r3 is already 0 from the null
+	SUB 	R2, R2, #1
+	B 		padloop
+
+finish
+	POP 	{R0, LR}	; r0 = dest again
+	MOV		pc, lr
 		
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; void* _malloc( int size )
@@ -34,10 +76,10 @@ _strncpy
 ;   	void*	a pointer to the allocated space
 		EXPORT	_malloc
 _malloc
-		; save registers
-		; set the system call # to R7
-	        SVC     #0x0
-		; resume registers
+		PUSH    {R7, LR}	; save r7 since we change it
+		MOV     R7, #3 ; see table 3 in system call parameters
+		SVC     #0x3	; args are already in r0/r1
+		POP     {R7, LR}	; dont pop r0, it has the return value
 		MOV		pc, lr
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -48,10 +90,10 @@ _malloc
 ;   	none
 		EXPORT	_free
 _free
-		; save registers
-		; set the system call # to R7
-        	SVC     #0x0
-		; resume registers
+		PUSH    {R7, LR}	; save r7 since we change it
+		MOV     R7, #4 ; see table 3 in system call parameters
+		SVC     #0x4	; args are already in r0/r1
+		POP     {R7, LR}	; dont pop r0, it has the return value
 		MOV		pc, lr
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -64,10 +106,10 @@ _free
 ;                  ed alarm. 
 		EXPORT	_alarm
 _alarm
-		; save registers
-		; set the system call # to R7
-        	SVC     #0x0
-		; resume registers	
+		PUSH    {R7, LR}	; save r7 since we change it
+		MOV     R7, #1 ; see table 3 in system call parameters
+		SVC     #0x1	; args are already in r0/r1
+		POP     {R7, LR}	; dont pop r0, it has the return value
 		MOV		pc, lr		
 			
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -80,10 +122,14 @@ _alarm
 ;             (the same as the 2nd parameter in this project)
 		EXPORT	_signal
 _signal
-		; save registers
-		; set the system call # to R7
-        	SVC     #0x0
-		; resume registers
+; if you are confused perhaps you need to do STR into a specific 
+; memoery address - look at table 7
+; STR R0, [0X2000.7B84]
+; STR R1, [0X2000.7B80]
+		PUSH    {R7, LR}	; save r7 since we change it
+		MOV     R7, #2 ; see table 3 in system call parameters
+		SVC     #0x2	; args are already in r0/r1
+		POP     {R7, LR}	; dont pop r0, it has the return value
 		MOV		pc, lr	
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

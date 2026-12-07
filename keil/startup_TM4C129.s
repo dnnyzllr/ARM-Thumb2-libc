@@ -205,20 +205,44 @@ __Vectors_Size  EQU     __Vectors_End - __Vectors
 Reset_Handler   PROC
                 EXPORT  Reset_Handler             [WEAK]
                 IMPORT  SystemInit
-        	IMPORT  __main
+				IMPORT  __main
+				IMPORT  _systemcall_table_init
+				IMPORT  _kinit
+				IMPORT  _timer_init	
 	
 		; Store __initial_sp into MSP (Step 1 toward Midpoint Report)
+		 ;STR SP, [MSP], #4 ; I dont know if this is right
+		 ; hopefully using R0 here is ok
+		 LDR     R0, =__initial_sp ;  I think this one is right
+		 MSR     MSP, R0 ; see page 19 in chapter 6
+		;STR SP, [MSP], #4
 
 		ISB     ; Let's leave as is from the original.
                 LDR     R0, =SystemInit
         	BLX     R0
+			
+			; see table 5 for answer
 
 		; Initialize the system call table (Step 2)
+		LDR     R0, =_systemcall_table_init
+        BLX     R0
+		
 		; Initialize the heap space (Step 2)
+		LDR     R0, =_kinit
+        BLX     R0
+		
 		; Initialize the SysTick timer (Step 2)
-	
+		LDR     R0, =_timer_init
+        BLX     R0
+		
 		; Store __initial_user_sp into PSP (Step 1 toward Midpoint Report)
+		LDR     R0, =__initial_user_sp	; user stack starts at the top of Thread_Stack_Mem
+		MSR     PSP, R0
+		
 		; Change CPU mode into unprivileged thread mode using PSP
+		MOVS    R0, #3			; control = 11, unprivileged and using psp (table 5)
+		MSR     CONTROL, R0
+		ISB						; let the mode switch finish before main runs
 
                 LDR     R0, =__main
                 BX      R0
@@ -252,11 +276,20 @@ UsageFault_Handler\
                 ENDP
 SVC_Handler     PROC 		; (Step 2)
         	EXPORT  SVC_Handler               [WEAK]
-		; Save registers 
-		; Invoke _systemcall_table_jump
-		; Retrieve registers
+				IMPORT _systemcall_table_jump
+		
+		; hardware already saved r0-r3 etc on psp
+		; r0, r1 and r7 have the args from stdlib.s so leave them alone
+		PUSH    {R4-R12, LR}	; Save registers, 10 regs keeps sp 8 byte aligned
+		
+		BL      _systemcall_table_jump	; Invoke _systemcall_table_jump
+		; svc.s puts the return value in the saved r0
+		
+		POP     {R4-R12, LR}	; Retrieve registers
+		
 		; Go back to stdlib.s
-                B       .
+		; dont pop r0 here or the return value gets lost
+		BX      LR
                 ENDP
 DebugMon_Handler\
                 PROC
@@ -271,12 +304,19 @@ PendSV_Handler\
 SysTick_Handler\
                 PROC		; (Step 2)
         	EXPORT  SysTick_Handler           [WEAK]
-		; Save registers
-		; Invoke _timer_update
-		; Retrieve registers
+				IMPORT _timer_update
+		
+		PUSH    {R4-R12, LR}	; Save registers, 10 regs keeps sp aligned for the c handler
+		
+		BL      _timer_update	; Invoke _timer_update
+		
+		POP     {R4-R12, LR}	; Retrieve registers
+		
 		; Change from MSP to PSP
+		; nothing to change here, bx lr already goes back to thread mode on psp
+		
 		; Go back to the user program
-                B       .
+		BX      LR
                 ENDP
 
 GPIOA_Handler\
@@ -1035,3 +1075,5 @@ __user_initial_stackheap
 
 
                 END
+
+
