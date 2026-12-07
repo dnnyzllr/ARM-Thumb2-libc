@@ -242,7 +242,7 @@ Reset_Handler   PROC
 		; Change CPU mode into unprivileged thread mode using PSP
 		MOVS    R0, #3			; control = 11, unprivileged and using psp (table 5)
 		MSR     CONTROL, R0
-		ISB						; let the switch finish before we keep going. without this main ran on msp and svc.s wrote r0 to the wrong stack
+		ISB						; let the mode switch finish before main runs
 
                 LDR     R0, =__main
                 BX      R0
@@ -278,18 +278,17 @@ SVC_Handler     PROC 		; (Step 2)
         	EXPORT  SVC_Handler               [WEAK]
 				IMPORT _systemcall_table_jump
 		
-		; the hardware already pushed r0-r3, r12, lr, pc, xpsr onto psp for us
-		; r0, r1 and r7 still have the args from stdlib.s so dont touch them before the jump
-		; (before it was overwriting r0 with the jump address so kalloc got the wrong size)
-		PUSH    {R4-R12, LR}	; Save registers. lr is the exc_return value, 10 regs keeps sp 8 byte aligned
+		; hardware already saved r0-r3 etc on psp
+		; r0, r1 and r7 have the args from stdlib.s so leave them alone
+		PUSH    {R4-R12, LR}	; Save registers, 10 regs keeps sp 8 byte aligned
 		
-		BL      _systemcall_table_jump	; Invoke _systemcall_table_jump (spec name, svc.s exports both)
-		; svc.s writes the answer into the saved r0 on psp so main gets it in r0
+		BL      _systemcall_table_jump	; Invoke _systemcall_table_jump
+		; svc.s puts the return value in the saved r0
 		
 		POP     {R4-R12, LR}	; Retrieve registers
 		
 		; Go back to stdlib.s
-		; dont pop r0 here, that would undo what svc.s saved. bx lr goes back to user mode on psp
+		; dont pop r0 here or the return value gets lost
 		BX      LR
                 ENDP
 DebugMon_Handler\
@@ -307,16 +306,14 @@ SysTick_Handler\
         	EXPORT  SysTick_Handler           [WEAK]
 				IMPORT _timer_update
 		
-		PUSH    {R4-R12, LR}	; Save registers. 10 regs keeps sp 8 byte aligned since timer.s calls the c sig handler
+		PUSH    {R4-R12, LR}	; Save registers, 10 regs keeps sp aligned for the c handler
 		
 		BL      _timer_update	; Invoke _timer_update
 		
 		POP     {R4-R12, LR}	; Retrieve registers
 		
 		; Change from MSP to PSP
-		; we dont set psp or control by hand here anymore, setting psp reset the user stack
-		; every tick and main would crash. lr is 0xfffffffd so bx lr already goes back
-		; to thread mode on psp right where main left off
+		; nothing to change here, bx lr already goes back to thread mode on psp
 		
 		; Go back to the user program
 		BX      LR

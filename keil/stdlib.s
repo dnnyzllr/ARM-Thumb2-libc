@@ -1,4 +1,4 @@
-		AREA	|.text|, CODE, READONLY, ALIGN=2	; needs to be indented, in column 1 keil thinks its a label
+		AREA	|.text|, CODE, READONLY, ALIGN=2	; has to be indented or keil reads it as a label
 		THUMB
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -11,9 +11,9 @@
 	EXPORT	_bzero
 _bzero
 	; implement your complete logic, including stack operations
-	PUSH    {R4, LR}	; we use r4 below so save it, main expects it back the same
+	PUSH    {R4, LR}	; save r4 since we use it
 	CMP     R1, #0
-	BEQ     done		; n is 0 so theres nothing to zero. was B before which skipped everything
+	BEQ     done		; n is 0, nothing to do
 	LSR     R2, R1, #2 ; quotient
 	LSL     R3, R2, #2 
 	SUB     R3, R1, R3 ; remainder
@@ -46,7 +46,7 @@ done
 		EXPORT	_strncpy
 _strncpy
 		; implement your complete logic, including stack operations
-	PUSH    {R0, LR}	; r0 moves while we copy so save the start, strncpy has to return dest
+	PUSH    {R0, LR}	; save dest so we can return it
 	MOV 	R3, #0
 forloop    
 	CMP 	R2, #0
@@ -55,9 +55,9 @@ forloop
 	STRB	R3, [R0], #1 ; store one character into dest
 	SUB 	R2, R2, #1
 	CMP 	R3, #0
-	BNE 	forloop		; keep going until we copy the null, dont read past the end of src
+	BNE 	forloop		; stop once we copy the null
 
-padloop				; src ran out before size did, real strncpy fills the rest with 0s
+padloop				; fill whatevers left with 0s
 	CMP 	R2, #0
 	BEQ 	finish
 	STRB 	R3, [R0], #1 ; r3 is already 0 from the null
@@ -65,7 +65,7 @@ padloop				; src ran out before size did, real strncpy fills the rest with 0s
 	B 		padloop
 
 finish
-	POP 	{R0, LR}	; r0 is dest again so thats what we return
+	POP 	{R0, LR}	; r0 = dest again
 	MOV		pc, lr
 		
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -76,10 +76,10 @@ finish
 ;   	void*	a pointer to the allocated space
 		EXPORT	_malloc
 _malloc
-		PUSH    {R7, LR}	; only save r7 and lr, we change r7 and main wants it back
+		PUSH    {R7, LR}	; save r7 since we change it
 		MOV     R7, #3 ; see table 3 in system call parameters
-		SVC     #0x3	; r0 and r1 already have the args from main
-		POP     {R7, LR}	; dont pop r0 back, the kernel put the return value in it. popping it is why malloc kept returning junk
+		SVC     #0x3	; args are already in r0/r1
+		POP     {R7, LR}	; dont pop r0, it has the return value
 		MOV		pc, lr
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -90,10 +90,10 @@ _malloc
 ;   	none
 		EXPORT	_free
 _free
-		PUSH    {R7, LR}	; only save r7 and lr, we change r7 and main wants it back
+		PUSH    {R7, LR}	; save r7 since we change it
 		MOV     R7, #4 ; see table 3 in system call parameters
-		SVC     #0x4	; r0 and r1 already have the args from main
-		POP     {R7, LR}	; dont pop r0 back, the kernel put the return value in it
+		SVC     #0x4	; args are already in r0/r1
+		POP     {R7, LR}	; dont pop r0, it has the return value
 		MOV		pc, lr
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -106,10 +106,10 @@ _free
 ;                  ed alarm. 
 		EXPORT	_alarm
 _alarm
-		PUSH    {R7, LR}	; only save r7 and lr, we change r7 and main wants it back
+		PUSH    {R7, LR}	; save r7 since we change it
 		MOV     R7, #1 ; see table 3 in system call parameters
-		SVC     #0x1	; r0 and r1 already have the args from main
-		POP     {R7, LR}	; dont pop r0 back, the kernel put the return value in it
+		SVC     #0x1	; args are already in r0/r1
+		POP     {R7, LR}	; dont pop r0, it has the return value
 		MOV		pc, lr		
 			
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -126,10 +126,10 @@ _signal
 ; memoery address - look at table 7
 ; STR R0, [0X2000.7B84]
 ; STR R1, [0X2000.7B80]
-		PUSH    {R7, LR}	; only save r7 and lr, we change r7 and main wants it back
+		PUSH    {R7, LR}	; save r7 since we change it
 		MOV     R7, #2 ; see table 3 in system call parameters
-		SVC     #0x2	; r0 and r1 already have the args from main
-		POP     {R7, LR}	; dont pop r0 back, the kernel put the return value in it
+		SVC     #0x2	; args are already in r0/r1
+		POP     {R7, LR}	; dont pop r0, it has the return value
 		MOV		pc, lr	
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
