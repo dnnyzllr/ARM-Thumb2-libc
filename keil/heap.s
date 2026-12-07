@@ -59,16 +59,9 @@ _kalloc_fail
 ; Recursive allocation helper (see _ralloc in linux/heap.c)
 ; void* _ralloc( int size, int left_mcb_addr, int right_mcb_addr )
 ; r0 = size, r1 = left, r2 = right (mcb addresses, right one included)
-; basically the same thing as the c version:
-;   if mcb[left] is the same size as this span then the span is one block
-;     - in use? bail out
-;     - size bigger than half? take the whole thing
-;     - otherwise cut it in half and go left (left half is free so it works)
-;   if mcb[left] is smaller then the span is already split
-;     - size bigger than half? cant fit, bail
-;     - otherwise try the left half first then the right half
-; these stay put across the recursive calls:
-;   r4 = size, r5 = left, r6 = right, r7 = midpoint, r8 = half size in bytes
+; same idea as the c version. if this span is one free block either take it
+; or split it and go left, if its already split try left then right
+; r4-r8 hold size, left, right, midpoint and half size so they survive the recursion
 _ralloc
 		PUSH	{R4-R8, LR}
 		MOV		R4, R0

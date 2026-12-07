@@ -76,10 +76,9 @@ static void mcb_set( int mcb_addr, int value ) {
                 cast to 'void *' from smaller integer type 'int'
  *         Simply ignore it.
  */
-// how this works: mcb[left] tells us what's going on in this span
-//   same size as the span -> it's one block, either take it or split it
-//   smaller than the span -> it's already split, look left then right
-// heap.s does the exact same steps so keep the two in sync
+// if mcb[left] is as big as the span its one block so take it or split it,
+// if its smaller the span is already split so try left then right.
+// heap.s does the same thing so change both if you change one
 void *_ralloc( int size, int left, int right ) {
   int entire = right - left + mcb_ent_sz;   // span in mcb bytes
   int half = entire / 2;
@@ -109,8 +108,7 @@ void *_ralloc( int size, int left, int right ) {
     return NULL;                            // not actually the start of a block
 
   // already split, so it has to fit in one of the halves
-  // note: don't touch mcb[midpoint] here, the right half might be split
-  // up with stuff still in use (old version overwrote it, that was the bug)
+  // dont touch mcb[midpoint] here, the right half could have stuff in use
   if ( size > act_half_size )
     return NULL;
   void *heap_addr = _ralloc( size, left, midpoint - mcb_ent_sz );
@@ -166,7 +164,7 @@ void _kinit( ) {
 
   // Initializing MCB: you need to implement in step 2's assembly code.
   mcb_set( mcb_top, max_size );
-  // starts at entry 1 now, the old loop started at 0x20006804 and skipped it
+  // zero everything after mcb[0]
   for ( int i = mcb_top + mcb_ent_sz; i <= mcb_bot; i += mcb_ent_sz )
     mcb_set( i, 0 );
 }
