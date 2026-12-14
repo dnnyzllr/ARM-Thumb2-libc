@@ -1,4 +1,4 @@
-# CSS 422 Final Project: Thumb-2 C Standard Library
+# Thumb-2 C Standard Library & Buddy Allocator
 
 **Team Cache Me If You Can** · CSS 422 · UW Bothell · Autumn 2026
 
